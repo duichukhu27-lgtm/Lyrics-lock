@@ -23,15 +23,13 @@ import java.util.Map;
 
 /** Draws the current Spotify lyric onto a surface; shared by the wallpaper and always-on mode. */
 final class LyricDrawer {
-    private static final int RED = Color.rgb(255, 110, 110);
     private static final Map<String, String> ICONS = new HashMap<>();
     static {
-        String[][] pairs = {
-            {"love", "❤"}, {"heart", "❤"}, {"you", "👤"}, {"head", "🧠"}, {"bed", "🛏"},
-            {"night", "🌙"}, {"sun", "☀"}, {"fire", "🔥"}, {"eyes", "👀"}, {"rain", "🌧"},
-            {"car", "🚗"}, {"home", "🏠"}, {"phone", "📱"}, {"time", "⏰"}, {"star", "⭐"},
-            {"lost", "✈"}, {"dance", "💃"}, {"money", "💰"}, {"music", "🎵"}};
-        for (String[] p : pairs) ICONS.put(p[0], p[1]);
+        String table = "love loving lover:❤;heart dil pyaar pyar ishq:❤;you your u tum tu:👤;i me my myself:🙋;we us our:👥;she her girl lady woman:👩;he him his boy man:👨;baby babe:👶;friend friends:🤝;king:🤴;queen:👸;angel:👼;devil demon hell:😈;god heaven pray:🙏;head mind brain think thought:🧠;eye eyes see look watch aankhein:👀;lips mouth:👄;kiss:💋;hand hands:✋;face:🙂;ear hear listen:👂;smile happy:😊;laugh:😂;cry crying tears tear:😢;sad sorry:😞;mad angry hate:😠;scared fear afraid:😨;crazy:🤪;night raat midnight moon chand:🌙;sun morning day:☀;star stars:⭐;sky cloud clouds:☁;rain baarish:🌧;snow cold ice:❄;fire burn burning hot:🔥;water ocean sea wave waves river:🌊;flower flowers rose:🌹;tree:🌳;world earth:🌍;light shine:✨;dark shadow:🌑;wind air:🍃;storm thunder:⚡;home house:🏠;bed sleep sleeping:🛏;dream dreams:💭;door:🚪;car drive driving:🚗;road way:🛣;city town:🏙;train:🚆;fly flying lost plane:✈;phone call:📱;time clock wait forever:⏰;money cash rich:💰;gold golden:🏆;diamond ring earrings:💎;crown:👑;key:🔑;letter:✉;book story:📖;music song:🎵;sing singing voice:🎤;dance dancing:💃;party:🎉;drink drunk wine:🍷;smoke:🚬;game play:🎮;run running:🏃;walk walking:🚶;fight war:⚔;gun shot:💥;die dead death:💀;blood:🩸;knife sword blade:🗡;break broke broken:💔;stop:✋;no never:🚫;yes:✅;magic:🪄;ghost:👻;butterfly:🦋;bird:🐦;snake:🐍;wolf:🐺;lion:🦁";
+        for (String group : table.split(";")) {
+            String[] pair = group.split(":");
+            for (String word : pair[0].trim().split(" ")) ICONS.put(word, pair[1]);
+        }
     }
 
     private final Context context;
@@ -40,6 +38,9 @@ final class LyricDrawer {
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconLayer = new Paint();
+    private final Background background;
+    private int tint;
+    private boolean onPicture;
     private final Runnable frame = this::draw;
     private boolean visible;
     private String song = "";
@@ -51,7 +52,7 @@ final class LyricDrawer {
         this.context = context;
         this.holder = holder;
         text.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        iconLayer.setColorFilter(new PorterDuffColorFilter(RED, PorterDuff.Mode.SRC_IN));
+        background = new Background(context);
     }
 
     void setVisible(boolean v) {
@@ -135,6 +136,9 @@ final class LyricDrawer {
         if (c != null) {
             try {
                 c.drawColor(Color.BLACK);
+                onPicture = background.draw(c);
+                tint = background.color;
+                iconLayer.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN));
                 drawLine(c, line, timing[0] / (float) timing[1]);
             } finally {
                 h.unlockCanvasAndPost(c);
@@ -166,7 +170,7 @@ final class LyricDrawer {
             rows.get(last).add(i);
         }
 
-        float y = c.getHeight() * 0.5f - (rows.size() - 1) * size * 0.7f;
+        float y = c.getHeight() * (onPicture ? 0.76f : 0.5f) - (rows.size() - 1) * size * 0.7f;
         for (int r = 0; r < rows.size(); r++) {
             float x = (c.getWidth() - widths.get(r)) / 2f;
             for (int i : rows.get(r)) {
@@ -182,13 +186,14 @@ final class LyricDrawer {
                 float w = text.measureText(words[i]);
                 boolean newest = i == shown - 1 && progress < 0.8f;
                 if (newest) {
-                    box.setColor(RED);
+                    box.setColor(tint);
                     c.drawRect(x - 6, y - size * 0.9f, x + w + 6, y + size * 0.25f, box);
                     text.clearShadowLayer();
                     text.setColor(Color.BLACK);
                 } else {
-                    text.setShadowLayer(size * 0.35f, 0, 0, Color.RED);
-                    text.setColor(RED);
+                    // A dark halo keeps words readable on a picture; on black, glow instead.
+                    text.setShadowLayer(size * 0.35f, 0, 0, onPicture ? Color.BLACK : tint);
+                    text.setColor(tint);
                 }
                 c.drawText(words[i], x, y, text);
                 x += w + space;
@@ -198,7 +203,10 @@ final class LyricDrawer {
     }
 
     private String icon(String word) {
-        return ICONS.get(word.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", ""));
+        String w = word.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+        String found = ICONS.get(w);
+        if (found == null && w.endsWith("s")) found = ICONS.get(w.substring(0, w.length() - 1));
+        return found;
     }
 
     private float width(String word, float size) {

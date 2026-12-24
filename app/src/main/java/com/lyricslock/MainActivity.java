@@ -7,12 +7,14 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
     private TextView status;
+    private static volatile boolean saving;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -46,7 +48,49 @@ public class MainActivity extends Activity {
         aod.setText("3. Start always-on mode");
         aod.setOnClickListener(v -> startActivity(new Intent(this, AlwaysOnActivity.class)));
         box.addView(aod);
+        Button pick = new Button(this);
+        pick.setText("Choose background (image or video)");
+        pick.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
+            startActivityForResult(i, 1);
+        });
+        box.addView(pick);
+
+        Button none = new Button(this);
+        none.setText("Use plain black");
+        none.setOnClickListener(v -> {
+            Background.clear(this);
+            status.setText("Background removed");
+        });
+        box.addView(none);
         setContentView(box);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 1 || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (saving) return;
+        saving = true;
+        status.setText("Preparing background…");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        new Thread(() -> {
+            String done = "Background ready";
+            try {
+                Background.save(getApplicationContext(), data.getData(), p ->
+                        runOnUiThread(() -> status.setText("Preparing background… " + p + "%")));
+            } catch (Exception e) {
+                done = "Couldn't use that file";
+            }
+            String message = done;
+            runOnUiThread(() -> {
+                saving = false;
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                status.setText(message);
+            });
+        }).start();
     }
 
     @Override
@@ -54,6 +98,6 @@ public class MainActivity extends Activity {
         super.onResume();
         String on = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         boolean ok = on != null && on.contains(getPackageName() + "/");
-        status.setText(ok ? "Music detection is on" : "Music detection is off");
+        if (!saving) status.setText(ok ? "Music detection is on" : "Music detection is off");
     }
 }
