@@ -4,8 +4,6 @@ import android.content.ComponentName;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
 import android.graphics.Typeface;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -37,10 +35,7 @@ final class LyricDrawer {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint iconLayer = new Paint();
-    private final Background background;
-    private int tint;
-    private boolean onPicture;
+    private final Kawaii kawaii = new Kawaii();
     private final Runnable frame = this::draw;
     private boolean visible;
     private String song = "";
@@ -52,7 +47,6 @@ final class LyricDrawer {
         this.context = context;
         this.holder = holder;
         text.setTypeface(Typeface.create("casual", Typeface.BOLD));
-        background = new Background(context);
     }
 
     void setVisible(boolean v) {
@@ -136,9 +130,6 @@ final class LyricDrawer {
         if (c != null) {
             try {
                 c.drawColor(Color.BLACK);
-                onPicture = background.draw(c);
-                tint = background.color;
-                iconLayer.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN));
                 drawLine(c, line, timing[0], timing[1]);
             } finally {
                 h.unlockCanvasAndPost(c);
@@ -203,27 +194,20 @@ final class LyricDrawer {
     private void drawWord(Canvas c, String word, float x, float size, boolean newest, int alpha) {
         String icon = icon(word);
         if (icon != null) {
-            iconLayer.setAlpha(alpha);
-            float iw = text.measureText(icon);
-            c.saveLayer(x - size, -size * 2, x + iw + size, size, iconLayer);
-            text.clearShadowLayer();
-            text.setColor(Color.WHITE);
-            c.drawText(icon, x, 0, text);
-            c.restore();
-            x += iw + size * 0.15f;
+            kawaii.draw(c, icon, x + size * 0.6f, -size * 0.35f, size * 0.62f, alpha);
+            x += size * 1.35f;
         }
         float w = text.measureText(word);
         if (newest) {
-            box.setColor(tint);
+            box.setColor(RED);
             box.setAlpha(alpha);
             c.drawRoundRect(x - 10, -size * 0.95f, x + w + 10, size * 0.3f,
                     size * 0.3f, size * 0.3f, box);
             text.clearShadowLayer();
             text.setColor(Color.BLACK);
         } else {
-            // A dark halo keeps words readable on a picture; on black, glow instead.
-            text.setShadowLayer(size * 0.35f, 0, 0, onPicture ? Color.BLACK : tint);
-            text.setColor(tint);
+            text.setShadowLayer(size * 0.35f, 0, 0, Color.RED);
+            text.setColor(RED);
         }
         text.setAlpha(alpha);
         c.drawText(word, x, 0, text);
@@ -237,8 +221,6 @@ final class LyricDrawer {
     }
 
     private float width(String word, float size) {
-        String icon = icon(word);
-        return text.measureText(word)
-                + (icon == null ? 0 : text.measureText(icon) + size * 0.15f);
+        return text.measureText(word) + (icon(word) == null ? 0 : size * 1.35f);
     }
 }
