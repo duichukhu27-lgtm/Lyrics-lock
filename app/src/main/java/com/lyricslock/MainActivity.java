@@ -42,6 +42,10 @@ public class MainActivity extends Activity {
             startActivity(i);
         });
         box.addView(set);
+        Button aod = new Button(this);
+        aod.setText("3. Start always-on mode");
+        aod.setOnClickListener(v -> startActivity(new Intent(this, AlwaysOnActivity.class)));
+        box.addView(aod);
         setContentView(box);
     }
 
