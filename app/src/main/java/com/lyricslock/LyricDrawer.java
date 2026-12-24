@@ -51,7 +51,7 @@ final class LyricDrawer {
     LyricDrawer(Context context, SurfaceHolder holder) {
         this.context = context;
         this.holder = holder;
-        text.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        text.setTypeface(Typeface.create("casual", Typeface.BOLD));
         background = new Background(context);
     }
 
@@ -129,7 +129,7 @@ final class LyricDrawer {
     private void draw() {
         main.removeCallbacks(frame);
         if (!visible) return;
-        long[] timing = {1, 1};
+        long[] timing = {100000, 100000};
         String line = current(timing);
         SurfaceHolder h = holder;
         Canvas c = h.lockCanvas();
@@ -139,25 +139,25 @@ final class LyricDrawer {
                 onPicture = background.draw(c);
                 tint = background.color;
                 iconLayer.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN));
-                drawLine(c, line, timing[0] / (float) timing[1]);
+                drawLine(c, line, timing[0], timing[1]);
             } finally {
                 h.unlockCanvasAndPost(c);
             }
         }
-        main.postDelayed(frame, 50);
+        main.postDelayed(frame, 25);
     }
 
-    /** Words appear one by one; the newest one is highlighted. Wraps to the screen width. */
-    private void drawLine(Canvas c, String line, float progress) {
+    /** Words pop in one by one with a soft overshoot, then float gently. Always centred. */
+    private void drawLine(Canvas c, String line, long elapsed, long duration) {
         float size = c.getWidth() / 12f;
         text.setTextSize(size);
-        float space = text.measureText(" "), max = c.getWidth() * 0.88f;
+        float space = text.measureText(" "), max = c.getWidth() * 0.86f;
         String[] words = line.split("\\s+");
-        int shown = Math.min(words.length, 1 + (int) (progress / 0.8f * words.length));
 
+        // Lay out the whole line first, so words don't shift as later ones arrive.
         List<List<Integer>> rows = new ArrayList<>();
         List<Float> widths = new ArrayList<>();
-        for (int i = 0; i < shown; i++) {
+        for (int i = 0; i < words.length; i++) {
             float w = width(words[i], size);
             int last = rows.size() - 1;
             if (last < 0 || widths.get(last) + space + w > max) {
@@ -170,36 +170,63 @@ final class LyricDrawer {
             rows.get(last).add(i);
         }
 
-        float y = c.getHeight() * (onPicture ? 0.76f : 0.5f) - (rows.size() - 1) * size * 0.7f;
+        float step = duration * 0.8f / words.length;
+        float clock = SystemClock.uptimeMillis() / 1000f;
+        float y = c.getHeight() * 0.5f - (rows.size() - 1) * size * 0.75f;
         for (int r = 0; r < rows.size(); r++) {
             float x = (c.getWidth() - widths.get(r)) / 2f;
             for (int i : rows.get(r)) {
-                String icon = icon(words[i]);
-                if (icon != null) {
-                    c.saveLayer(null, iconLayer);
-                    text.clearShadowLayer();
-                    text.setColor(Color.WHITE);
-                    c.drawText(icon, x, y, text);
+                float full = width(words[i], size);
+                float age = elapsed - i * step;
+                if (age >= 0) {
+                    float t = Math.min(1f, age / 450f);
+                    float u = t - 1;
+                    float pop = 1 + 2.4f * u * u * u + 1.4f * u * u; // ease-out with overshoot
+                    float rise = (1 - pop) * size * 0.8f;
+                    float bob = (float) Math.sin(clock * 2.2f + i * 0.8f) * size * 0.06f;
+                    float tilt = (float) Math.sin(clock * 1.6f + i * 1.3f) * 2f
+                            + (1 - t) * (i % 2 == 0 ? -9f : 9f);
+                    c.save();
+                    c.translate(x + full / 2, y + rise + bob);
+                    c.rotate(tilt, 0, -size * 0.35f);
+                    c.scale(0.5f + 0.5f * pop, 0.5f + 0.5f * pop, 0, -size * 0.35f);
+                    boolean newest = age < step && duration < 100000;
+                    drawWord(c, words[i], -full / 2, size, newest, (int) (255 * Math.min(1f, t * 2)));
                     c.restore();
-                    x += text.measureText(icon) + size * 0.15f;
                 }
-                float w = text.measureText(words[i]);
-                boolean newest = i == shown - 1 && progress < 0.8f;
-                if (newest) {
-                    box.setColor(tint);
-                    c.drawRect(x - 6, y - size * 0.9f, x + w + 6, y + size * 0.25f, box);
-                    text.clearShadowLayer();
-                    text.setColor(Color.BLACK);
-                } else {
-                    // A dark halo keeps words readable on a picture; on black, glow instead.
-                    text.setShadowLayer(size * 0.35f, 0, 0, onPicture ? Color.BLACK : tint);
-                    text.setColor(tint);
-                }
-                c.drawText(words[i], x, y, text);
-                x += w + space;
+                x += full + space;
             }
-            y += size * 1.4f;
+            y += size * 1.5f;
         }
+    }
+
+    private void drawWord(Canvas c, String word, float x, float size, boolean newest, int alpha) {
+        String icon = icon(word);
+        if (icon != null) {
+            iconLayer.setAlpha(alpha);
+            float iw = text.measureText(icon);
+            c.saveLayer(x - size, -size * 2, x + iw + size, size, iconLayer);
+            text.clearShadowLayer();
+            text.setColor(Color.WHITE);
+            c.drawText(icon, x, 0, text);
+            c.restore();
+            x += iw + size * 0.15f;
+        }
+        float w = text.measureText(word);
+        if (newest) {
+            box.setColor(tint);
+            box.setAlpha(alpha);
+            c.drawRoundRect(x - 10, -size * 0.95f, x + w + 10, size * 0.3f,
+                    size * 0.3f, size * 0.3f, box);
+            text.clearShadowLayer();
+            text.setColor(Color.BLACK);
+        } else {
+            // A dark halo keeps words readable on a picture; on black, glow instead.
+            text.setShadowLayer(size * 0.35f, 0, 0, onPicture ? Color.BLACK : tint);
+            text.setColor(tint);
+        }
+        text.setAlpha(alpha);
+        c.drawText(word, x, 0, text);
     }
 
     private String icon(String word) {
